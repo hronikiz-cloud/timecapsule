@@ -1,4 +1,5 @@
 <?php
+this_is_a_syntax_error
 // Page layout: header, flash messages, page content ($content), footer.
 // Variables: $title, $nav ('home' | 'wall' | 'notifications' | null), $content.
 
