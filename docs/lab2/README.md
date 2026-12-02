@@ -214,7 +214,7 @@ sudo systemctl reload php-fpm
 
 ### Задание 14. Архитектура и ADR
 
-![Схема развёртывания](../timecapsule-architecture.png)
+![Схема развёртывания](../timecapsule-architecture.drawio.png)
 
 *Рис. 25. Схема развёртывания ЛР2: пользователи → HTTP → nginx → PHP-FPM → PostgreSQL на экземпляре EC2 в default VPC в регионе AWS, GitHub вне AWS (сервер забирает код по HTTPS), мой компьютер (`git push`, SSH). Исходник схемы: [`../timecapsule-architecture.drawio`](../timecapsule-architecture.drawio).*
 
