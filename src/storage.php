@@ -1,34 +1,47 @@
 <?php
-// File storage for capsule attachments.
-//
-// This is the only file that reads or writes uploaded files. They are kept on the local
-// disk, in UPLOAD_DIR. The rest of the app only uses the three functions
-// storage_save(), storage_delete() and storage_stream().
+// File storage for capsule attachments. The rest of the app uses only these functions.
 
-// Absolute path of the upload folder. A relative UPLOAD_DIR is relative to the project root.
-function upload_dir(): string
+use Aws\S3\S3Client;
+
+function storage_s3_client(): S3Client
 {
-    $dir = config('UPLOAD_DIR', 'storage/uploads');
-    // Absolute paths look like "/var/uploads" (Linux, macOS) or "C:\uploads" (Windows).
-    if (!preg_match('#^([A-Za-z]:)?[\\\\/]#', $dir)) {
-        $dir = ROOT_DIR . '/' . $dir;
-    }
+    static $client = null;
+    if ($client === null) {
+        $region = config('AWS_REGION');
+        if ($region === null) {
+            throw new RuntimeException('AWS_REGION is not configured.');
+        }
 
-    if (!is_dir($dir)) {
-        mkdir($dir, 0775, true);
+        $client = new S3Client(['region' => $region, 'version' => 'latest']);
     }
-    return rtrim($dir, '/\\');
+    return $client;
 }
 
-// Save an uploaded file ($_FILES['...'] entry) and return its stored name, e.g. "3f9a...e1.png".
-// The name is random, so users cannot guess other people's file names.
+function storage_bucket(): string
+{
+    $bucket = config('S3_BUCKET');
+    if ($bucket === null) {
+        throw new RuntimeException('S3_BUCKET is not configured.');
+    }
+    return $bucket;
+}
+
+// Save an upload under an unguessable name in the bucket's uploads/ prefix.
 function storage_save(array $uploadedFile, string $extension): string
 {
     $storedName = bin2hex(random_bytes(16)) . '.' . $extension;
-
-    if (!move_uploaded_file($uploadedFile['tmp_name'], upload_dir() . '/' . $storedName)) {
-        throw new RuntimeException('Could not save the uploaded file.');
+    $mime = mime_content_type($uploadedFile['tmp_name']);
+    if ($mime === false) {
+        $mime = 'application/octet-stream';
     }
+
+    storage_s3_client()->putObject([
+        'Bucket' => storage_bucket(),
+        'Key' => 'uploads/' . $storedName,
+        'SourceFile' => $uploadedFile['tmp_name'],
+        'ContentType' => $mime,
+    ]);
+
     return $storedName;
 }
 
@@ -38,34 +51,36 @@ function storage_delete(?string $storedName): void
         return;
     }
 
-    // basename() makes sure we never delete something outside the upload folder.
-    $path = upload_dir() . '/' . basename($storedName);
-    if (is_file($path)) {
-        unlink($path);
-    }
+    storage_s3_client()->deleteObject([
+        'Bucket' => storage_bucket(),
+        'Key' => 'uploads/' . basename($storedName),
+    ]);
 }
 
-// Send a stored file to the browser.
-// $disposition: "inline" (show in the browser) or "attachment" (download).
+// Redirect the authorized browser to a short-lived, signed S3 URL.
 function storage_stream(string $storedName, string $mime, string $downloadName, string $disposition): void
 {
-    $path = upload_dir() . '/' . basename($storedName);
-    if (!is_file($path)) {
-        abort(404);
+    if (!in_array($disposition, ['inline', 'attachment'], true)) {
+        throw new InvalidArgumentException('Invalid content disposition.');
     }
 
-    // Keep only safe characters for the plain filename; the UTF-8 name goes in filename*.
-    $asciiName = preg_replace('/[^A-Za-z0-9._ -]/', '_', $downloadName);
-
-    header('Content-Type: ' . $mime);
-    header('Content-Length: ' . filesize($path));
-    header(sprintf(
-        'Content-Disposition: %s; filename="%s"; filename*=UTF-8\'\'%s',
+    // Preserve the original UTF-8 filename while keeping the fallback ASCII-safe.
+    $asciiName = preg_replace('/[^A-Za-z0-9._ -]/', '_', basename($downloadName));
+    $contentDisposition = sprintf(
+        '%s; filename="%s"; filename*=UTF-8\'\'%s',
         $disposition,
         $asciiName,
-        rawurlencode($downloadName)
-    ));
-    header('X-Content-Type-Options: nosniff');
+        rawurlencode(basename($downloadName))
+    );
 
-    readfile($path);
+    $command = storage_s3_client()->getCommand('GetObject', [
+        'Bucket' => storage_bucket(),
+        'Key' => 'uploads/' . basename($storedName),
+        'ResponseContentType' => $mime,
+        'ResponseContentDisposition' => $contentDisposition,
+    ]);
+    $request = storage_s3_client()->createPresignedRequest($command, '+5 minutes');
+
+    header('Location: ' . (string) $request->getUri(), true, 302);
+    exit;
 }
