@@ -1,0 +1,5 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Invalid YAML used to demonstrate CloudFormation template validation
+Resources
+  DemoQueue:
+    Type: AWS::SQS::Queue

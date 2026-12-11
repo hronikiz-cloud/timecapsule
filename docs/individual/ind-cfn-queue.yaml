@@ -1,0 +1,23 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Individual lab demo - one standard SQS queue managed by CloudFormation
+
+Resources:
+  DemoQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: ind-cfn-queue-ia2403
+      VisibilityTimeout: 30
+      MessageRetentionPeriod: 86400
+      Tags:
+        - Key: Lab
+          Value: individual
+        - Key: Name
+          Value: ind-cfn-queue-ia2403
+
+Outputs:
+  QueueUrl:
+    Description: URL of the created standard queue
+    Value: !Ref DemoQueue
+  QueueArn:
+    Description: ARN of the created standard queue
+    Value: !GetAtt DemoQueue.Arn
